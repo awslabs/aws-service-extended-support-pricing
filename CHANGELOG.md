@@ -4,6 +4,18 @@ All notable changes to this dataset are recorded here. The format is based on
 Keep a Changelog. Releases are dated; consumers should pin to a tagged release
 rather than tracking `main`.
 
+## [2.0.5] - 2026-12-14
+
+### Added
+- **South America (Chile), `sa-west-1`**: 20 rates read from the AWS Price List API on 2026-12-14. RDS MySQL and PostgreSQL 0.11 (Year 1-2) and 0.22 (Year 3); Aurora PostgreSQL provisioned 0.11 and 0.22; Aurora MySQL provisioned 0.11 (Year 1-2 only; the Price List has no Year 3 rate there); Aurora Serverless v2 MySQL 0.0935 and PostgreSQL 0.0935 and 0.187; OpenSearch and Elasticsearch 0.00715 per NIH (four entries); ElastiCache `cache.t4g.micro`, `cache.t4g.small` and `cache.t4g.medium`. DocumentDB has no rate there. No rate changed in any other Region.
+- **A check for the legacy OpenSearch and Elasticsearch surcharge** in `scripts/check_pricing_freshness.py`. From Nov 7, 2026 the surcharge for versions that were already in Extended Support is published per instance type as `<REGION>-EnhancedOSExtendedSupport:<instance>`. The entries model it as the on-demand instance price times `instancePriceMultiplier` (1.0). The check compares every Enhanced rate with the on-demand `ESInstance` rate of the same instance type in the same Region, and flags a Region that has a per-NIH rate but no Enhanced SKUs. It reports only and never changes a rate. On 2026-12-14, 6,235 rates were compared with 0 differences beyond rounding; 16 GovCloud instance types have no on-demand SKU and cannot be compared. New unit tests cover it (`tests/test_probe_opensearch_enhanced.py`).
+- **A worked example for the legacy OpenSearch instance-price tier** in `data/pricing.json` and in the README: 24 hours of `m7g.medium.search` in us-east-1 at the $0.068 on-demand rate adds $1.632 per day, for $3.264 per day in total (storage not included).
+
+### Changed
+- The legacy OpenSearch and Elasticsearch `notes` now give the 2026-12-14 counts: 6,251 Enhanced SKUs in 37 Regions, 6,087 identical to the on-demand rate, 148 differing only by rounding (less than 0.00001), and 16 GovCloud instance types without an on-demand SKU.
+- Aurora MySQL 5.7 Year 3 is published in 36 of 38 Regions (all except `us-west-2-lax-1` and `sa-west-1`).
+- `lastUpdated` is 2026-12-14.
+
 ## [2.0.4] - 2026-11-26
 
 ### Added

@@ -6,14 +6,18 @@ or scope. Feedback and requests are welcome via GitHub Issues and Discussions.
 The dataset is updated monthly on a best-effort basis, sometimes more often. The AWS
 Price List API is the authoritative source for every rate.
 
+## Shipped in v2.0.5
+
+- **A check for the legacy OpenSearch and Elasticsearch surcharge.** The Price List API
+  publishes the surcharge that started Nov 7, 2026 per instance type
+  (`<REGION>-EnhancedOSExtendedSupport:<instance>`). The entries keep modeling it as the
+  on-demand instance price (`instancePriceMultiplier` 1.0), and the freshness check now
+  compares every Enhanced rate with that model and flags a difference. A worked
+  example for the tier is in the README. Per-instance Enhanced rates are not stored in
+  `pricing.json`; see "Under consideration".
+
 ## Planned
 
-- **OpenSearch legacy-version rate from the Price List API** - the Price List API now
-  publishes the surcharge that started Nov 7, 2026 for legacy Elasticsearch and
-  OpenSearch versions, one SKU per instance type. The entries still model the
-  surcharge as the on-demand instance price
-  (`instancePriceMultiplier` 1.0), which matches all compared SKUs. Moving the
-  per-instance rates into `pricing.json` itself is open.
 - **Cost estimate with your pricing** - a script that reads your inventory (service,
   engine, version, region, and quantity in each entry's rate unit) and both
   datasets, and outputs the monthly Extended Support cost per resource and pricing
@@ -51,6 +55,12 @@ Price List API is the authoritative source for every rate.
 
 ## Under consideration
 
+- **Per-instance legacy OpenSearch rates in `pricing.json`.** Storing the Enhanced rate
+  for every instance type and Region (about 6,250 values) would let a consumer price a
+  legacy domain without a second lookup, and would cover the 16 GovCloud instance types
+  that have no on-demand SKU to derive the rate from. It adds data to keep correct for
+  no change in the result today, because every compared Enhanced rate equals the
+  on-demand rate. Not planned unless the two stop matching or consumers ask for it.
 - A `valkey` or `memcached` entry if and when AWS publishes an ElastiCache Extended
   Support rate for that engine (none exists today; Valkey is currently the upgrade
   target away from Extended Support, not subject to it). The monthly freshness check
