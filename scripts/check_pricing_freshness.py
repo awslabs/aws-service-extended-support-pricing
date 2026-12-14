@@ -480,7 +480,78 @@ def probe_elasticache(client, data):
     return comps
 
 
-PROBES = [probe_eks, probe_rds, probe_opensearch, probe_docdb, probe_elasticache]
+ES_ENHANCED_TOL = 1e-4  # absolute USD per instance hour; the Price List rounds 148 of 6,251 SKUs by up to 5e-6
+
+
+def _es_regions(client):
+    """All regionCode values the AmazonES Price List has."""
+    vals, token = [], None
+    while True:
+        kw = dict(ServiceCode="AmazonES", AttributeName="regionCode", MaxResults=100)
+        if token:
+            kw["NextToken"] = token
+        resp = client.get_attribute_values(**kw)
+        vals += [av.get("Value", "") for av in resp.get("AttributeValues", [])]
+        token = resp.get("NextToken")
+        if not token:
+            break
+    return sorted({v for v in vals if v})
+
+
+def probe_opensearch_enhanced(client, data):
+    """OpenSearch/Elasticsearch legacy versions, from Nov 7, 2026: the surcharge is
+    published per instance type as <REGION>-EnhancedOSExtendedSupport:<instance>.
+    The dataset models it as the on-demand instance price times the tier's
+    instancePriceMultiplier (1.0 = equal to the instance price). This check compares
+    every Enhanced rate with multiplier x the on-demand ESInstance rate of the same
+    instance type in the same Region, and flags a Region that has a per-NIH rate in
+    the dataset but no Enhanced SKUs. It only reports (confident False): the rates
+    are not stored in the dataset, so there is nothing to write. Instance types with
+    no on-demand SKU (some GovCloud types) cannot be compared and are not flagged."""
+    entries = [e for e in data["services"]
+               if e["match"]["serviceCode"] == "opensearch"
+               and any("instancePriceMultiplier" in t for t in e.get("tiers", []))]
+    if not entries:
+        return []
+    comps, compared, no_od = [], 0, 0
+    for entry in entries:
+        mult = next(t["instancePriceMultiplier"] for t in entry["tiers"] if "instancePriceMultiplier" in t)
+        svc = f"opensearch/{entry['match'].get('engine')}/enhanced"
+        ds_regions = [r for r, v in (entry.get("regionalRates") or {}).items() if isinstance(v, (int, float))]
+        for region in sorted(set(_es_regions(client)) | set(ds_regions)):
+            enh, od = {}, {}
+            for p in paginate_products(client, "AmazonES",
+                                       [{"Type": "TERM_MATCH", "Field": "regionCode", "Value": region},
+                                        {"Type": "TERM_MATCH", "Field": "operation", "Value": "ESDomain"}]):
+                ut = p.get("product", {}).get("attributes", {}).get("usagetype", "")
+                rate, _ = _usd_ondemand(p)
+                if rate is None:
+                    continue
+                if "EnhancedOSExtendedSupport:" in ut:
+                    enh[ut.split("EnhancedOSExtendedSupport:", 1)[1]] = rate
+                elif "ESInstance:" in ut and "Reserved" not in ut:
+                    od[ut.split("ESInstance:", 1)[1]] = rate
+            if region in ds_regions and not enh:
+                comps.append({"service": svc, "label": f"{region} (no Enhanced SKUs)",
+                              "dataset_value": f"per-NIH rate {entry['regionalRates'][region]}",
+                              "api_value": "not returned", "entry": entry, "path": None, "confident": False})
+            for inst, rate in sorted(enh.items()):
+                if inst not in od:
+                    no_od += 1
+                    continue
+                compared += 1
+                expected = od[inst] * mult
+                if abs(rate - expected) > ES_ENHANCED_TOL:
+                    comps.append({"service": svc, "label": f"{region} {inst}",
+                                  "dataset_value": round(expected, 6), "api_value": rate,
+                                  "entry": entry, "path": None, "confident": False})
+        break  # the Enhanced rate is engine- and version-agnostic: one entry's multiplier is enough
+    record_checked(f"opensearch:enhanced-vs-ondemand ({no_od} without an on-demand SKU, not compared)",
+                   compared, True)
+    return comps
+
+
+PROBES = [probe_eks, probe_rds, probe_opensearch, probe_opensearch_enhanced, probe_docdb, probe_elasticache]
 
 
 # --------------------------------------------------------------------------- #

@@ -95,7 +95,7 @@ data/pricing.json
 |---------|------|-------|----------|
 | Amazon EKS | cluster-hour | Single tier: $0.60 | No |
 | Amazon RDS (MySQL/PostgreSQL) | vCPU-hour | Year 1-2, Year 3 (2x) | Yes |
-| Amazon Aurora (MySQL/PostgreSQL), provisioned | vCPU-hour | Year 1-2, Year 3. Aurora PostgreSQL Year 3 is 2x. Aurora MySQL 5.7 Year 3 is published in 36 of 37 regions at the Year 1-2 rate (see the entry's `notes`); Aurora MySQL 8.0 has no Year 3 | Yes |
+| Amazon Aurora (MySQL/PostgreSQL), provisioned | vCPU-hour | Year 1-2, Year 3. Aurora PostgreSQL Year 3 is 2x. Aurora MySQL 5.7 Year 3 is published in 36 of 38 regions at the Year 1-2 rate (see the entry's `notes`); Aurora MySQL 8.0 has no Year 3 | Yes |
 | Amazon Aurora Serverless v2 (`capacityMode: serverless-v2`) | ACU-hour | Year 1-2, Year 3 (2x). Rates are per engine. Aurora MySQL Serverless v2 Year 3 is published only for mx-central-1 so far (see the entry's `notes`) | Yes |
 | Amazon ElastiCache (Redis OSS only) | node-hour | Year 1-2, Year 3 (2x) | Yes (per node type) |
 | Amazon OpenSearch Service, current versions | NIH | Single tier | Yes |
@@ -169,6 +169,28 @@ print(f"ElastiCache ES (Year 1-2, {region}, {node_type}): ${monthly_cost:,.2f}/m
 ```
 
 DocumentDB uses the same `instanceRates` shape, keyed by instance family instead of node type - for example `data[...]['instanceRates']['us-east-1']['r5']['year1_2']`, multiplied by vCPUs and instances.
+
+### Calculate OpenSearch legacy-version cost from Nov 7, 2026
+
+For the legacy versions (OpenSearch 1.0 to 1.2 and 2.3 to 2.9, Elasticsearch 1.5 to 7.8 except 5.6) the surcharge from Nov 7, 2026 equals the on-demand instance price. The dataset holds the multiplier (`instancePriceMultiplier`, 1.0); you supply the on-demand rate, which is the `ESInstance` rate of the instance type in the AWS Price List API.
+
+```python
+legacy = next(s for s in data['services']
+              if s['match']['serviceCode'] == 'opensearch'
+              and s['match']['engine'] == 'opensearch'
+              and '1.0' in s['match'].get('versionNumbers', []))
+tier = next(t for t in legacy['tiers'] if t['id'] == 'extended_instance')
+
+on_demand_rate = 0.068  # m7g.medium.search, us-east-1: ESInstance rate from the Price List API
+hours = 24
+
+surcharge = on_demand_rate * tier['instancePriceMultiplier'] * hours
+total = on_demand_rate * hours + surcharge
+print(f"Extended Support surcharge: ${surcharge:.3f}/day, total ${total:.3f}/day (storage not included)")
+# Output: Extended Support surcharge: $1.632/day, total $3.264/day (storage not included)
+```
+
+The freshness check compares every per-instance `EnhancedOSExtendedSupport` rate in the Price List with this model, so a change from "equal to the instance price" is flagged.
 
 ## Relationship to aws-service-eol-data
 
